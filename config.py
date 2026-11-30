@@ -1,0 +1,102 @@
+"""Cockpit PFD 全局配置：引脚、配色、常量、数据源选择。
+
+硬件已按方案 v1.1 实测引脚表连接（ESP32-S3 N16R8 + ST7796 + FT6336U）。
+BNO085 暂未连接，默认 SOURCE = "SIM" 使用软件模拟飞行数据。
+注：本固件无 os.getenv，数据源切换直接改本行或在 SYS 页操作。
+"""
+
+# ---------- 数据源：SIM / BNO ----------
+SOURCE = "SIM"            # SIM=模拟, BNO=BNO085 UART-RVC
+SIMULATE_BNO = True       # BNO 硬件未连接时回退模拟
+
+# ---------- 显示 ----------
+DISP_W = 480
+DISP_H = 320
+SPI_HOST = 2
+SPI_BAUD = 60_000_000   # 目标 60MHz；花屏/偏色时回落 40MHz
+
+# LCD（SPI2）
+PIN_LCD_SCK = 18
+PIN_LCD_MOSI = 9
+PIN_LCD_MISO = 16
+PIN_LCD_CS = 15
+PIN_LCD_DC = 10
+PIN_LCD_RST = 11
+PIN_LCD_BL = 17
+
+# 触摸 FT6336U（I2C1）
+PIN_TP_SDA = 8
+PIN_TP_SCL = 3
+TP_ADDR = 0x38
+I2C_FREQ = 400_000
+
+# BNO085（UART1，UART-RVC 115200 8N1）
+PIN_BNO_RX = 5   # BNO TX -> MCU RX
+PIN_BNO_TX = 4   # MCU TX -> BNO RX (RVC 下只发不收，留线)
+BNO_BAUD = 115200
+
+# 按键（触摸冗余）
+PIN_BTN_PREV = 6
+PIN_BTN_NEXT = 7
+PIN_BTN_OK = 12
+BTN_DEBOUNCE_MS = 20
+BTN_LONG_PRESS_MS = 2000  # OK 长按 = 姿态零位校准
+
+# ---------- 主循环时序 ----------
+UI_HZ = 20          # 姿态/数值刷新 20Hz
+UI_PERIOD_MS = 1000 // UI_HZ
+SLOW_HZ = 5         # 状态栏等低频刷新
+TAPE_PERIOD_MS = 200  # 带（tape）重绘节流：5Hz（带宽慢，无需 20Hz 重绘）
+STATUS_PERIOD_MS = 500  # 状态栏 2Hz
+
+# ---------- 调试开关（性能排查用，稳定后可关）----------
+DEBUG_STATS = True   # 每 2s 串口打印 #STAT：循环率/flush 次数与耗时/字节/最大值
+USE_EVENT_LOOP = False  # 关闭：event_loop 自带 tick+handler，与手动 task_handler 并存=双重渲染
+MANUAL_TASK = True      # 主循环内手动 lv.task_handler()，作为唯一渲染入口
+START_PAGE = 0          # 启动页：0=PFD 1=ND 2=SYS（性能对比用）
+
+# ---------- 配色（深色 PFD 主题）----------
+C_BG = 0x000000
+C_INK = 0xFFFFFF
+C_DIM = 0xA8A8A8
+C_MUTE = 0x505050
+C_PANEL = 0x0A0A0A
+C_BORDER = 0x303030
+
+C_SKY = 0x2470B8          # 姿态球天空（平色航空蓝；渐变在软件渲染下逐像素插值极贵，弃用）
+C_GROUND = 0x8A5A2B       # 姿态球地面（平色棕）
+C_HORIZON = 0xFFFFFF     # 地平线
+C_AIRCRAFT = 0xFFD400    # 固定飞机符号（黄）
+C_PITCH_TICK = 0xFFFFFF
+
+C_TAPE_BG = 0x000000
+C_TAPE_TICK = 0xFFFFFF
+C_TAPE_BOX = 0xFFFFFF    # 速度/高度读数框
+C_TAPE_BOX_TEXT = 0x000000
+
+C_OK = 0x00E000
+C_WARN = 0xFFB000
+C_DANGER = 0xFF3030
+C_INFO = 0x40A0FF
+
+# ---------- ADI（姿态球）参数 ----------
+# 架构（实测）：transform_rotation ≈ 80ms/帧必须禁用；canvas + viper 整幅重绘
+# 7ms + 单次 94KB flush ≈ 20ms，20Hz 可行。窗口尺寸直接决定每帧刷新像素量。
+ADI_W = 236               # 窗口宽
+ADI_H = 200               # 窗口高
+ADI_X = (DISP_W - 236) // 2
+ADI_Y = 34
+ADI_PX_PER_DEG = 4.0      # 俯仰 1° = 4px
+ADI_ROT_SCALE = 10        # LVGL transform_rotation 单位 = 0.1°（ND 页罗盘用）
+ADI_ROT_SIGN = -1         # ND 罗盘旋转方向（上板后视现象调）
+ADI_PTR_SIGN = 1          # 滚转指针：右滚(+roll) 时指针顺时针（上板后视现象调）
+ADI_PITCH_SIGN = 1        # +1：抬头时地平线下移（真实 PFD 行为）
+ADI_ROLL_SIGN = 1         # +1：右滚时地平线右端抬升、地面在右侧抬起
+
+# ---------- 带（tape）参数 ----------
+TAPE_PX_PER_KT = 1.6      # 空速带：1kt = 1.6px
+TAPE_PX_PER_100FT = 14.0  # 高度带：100ft = 14px
+HDG_PX_PER_DEG = 2.4      # 航向带：1° = 2.4px
+
+# ---------- BNO085 RVC 标度（见设计 5.3）----------
+RVC_Q_SCALE = 0.0001      # RVC 输出为 Q-point 缩放，实际按帧解析

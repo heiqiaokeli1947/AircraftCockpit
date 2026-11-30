@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+
+# 调试产物（_shot.py 生成，可随时重出）
+shot.png
+nd.png
+sys.png
+shot.rgb565
+_shot
+.screenshots/
