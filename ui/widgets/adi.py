@@ -46,6 +46,55 @@ for _a in (-60, -45, -30, -20, -10, 10, 20, 30, 45, 60):
     _SCALE.append((math.sin(_r), math.cos(_r),
                    12 if abs(_a) >= 30 else 7))
 
+# 3x5 点阵字模（按 2 倍放大 → 6x10 像素）。只含数字、正负号、点、空格。
+_GLYPHS = {
+    "0": (7, 5, 5, 5, 7), "1": (2, 6, 2, 2, 7), "2": (7, 1, 7, 4, 7),
+    "3": (7, 1, 7, 1, 7), "4": (5, 5, 7, 1, 1), "5": (7, 4, 7, 1, 7),
+    "6": (7, 4, 7, 5, 7), "7": (7, 1, 1, 1, 1), "8": (7, 5, 7, 5, 7),
+    "9": (7, 5, 7, 1, 7), "+": (0, 2, 7, 2, 0), "-": (0, 0, 7, 0, 0),
+    ".": (0, 0, 0, 0, 2), " ": (0, 0, 0, 0, 0),
+}
+_ORDER = "0123456789+-. "
+_FONTB = bytes(_v for _ch in _ORDER for _v in _GLYPHS[_ch])
+_IDX = {_ch: _i for _i, _ch in enumerate(_ORDER)}
+TXT_SCALE = 2
+
+
+@micropython.viper
+def _text(b, w: int, h: int, x: int, y: int, idx, n: int, fontb,
+          scale: int, c: int):
+    """点阵文字：idx 为字模索引数组（调用方预编码），scale 为放大倍数。"""
+    p = ptr16(b)
+    f = ptr8(fontb)
+    cx = x
+    for k in range(n):
+        g = int(idx[k]) * 5
+        for r in range(5):
+            bits = int(f[g + r])
+            yy = y + r * scale
+            if yy >= 0 and yy + scale <= h:
+                for col in range(3):
+                    if bits & (4 >> col):
+                        xx = cx + col * scale
+                        if xx >= 0 and xx + scale <= w:
+                            for j in range(scale):
+                                o = (yy + j) * w
+                                for i in range(scale):
+                                    p[o + xx + i] = c
+        cx += 4 * scale
+
+
+def _enc(txt):
+    a = bytearray()
+    for ch in txt:
+        a.append(_IDX.get(ch, 13))
+    return a
+
+
+def _tw(n):
+    return 4 * TXT_SCALE * n - TXT_SCALE
+
+
 
 @micropython.viper
 def _fill_level(b, w: int, h: int, yl: int, sky: int, gnd: int, white: int):
@@ -190,7 +239,8 @@ class ADI:
         rad = roll * 0.0174532925 * C.ADI_ROLL_SIGN
         sq = int(math.sin(rad) * 256.0)
         cq = int(math.cos(rad) * 256.0)
-        key = (hy, sq, cq)
+        pt = int(pitch * 10.0)          # 0.1° 精度也进缓存键，保证读数会刷新
+        key = (hy, sq, cq, pt)
         if key == self._last:
             return
         self._last = key
@@ -206,7 +256,7 @@ class ADI:
                 dxdy = -76800
             _fill_roll(buf, w, h, cx, cy, hy, dxdy, _SKY, _GND, _WHITE)
 
-        self._ladder(buf, w, h, cx, cy, hy, sq, cq)
+        self._ladder(buf, w, h, cx, cy, hy, sq, cq, pitch)
         self._roll_scale(buf, w, h, cx, cy, sq, cq)
         self._aircraft(buf, w, h, cx, cy)
         # 1px 边框（canvas 自身无边框样式）
@@ -219,8 +269,11 @@ class ADI:
         else:
             self.cv.invalidate()
 
-    def _ladder(self, buf, w, h, cx, cy, hy, sq, cq):
-        """俯仰梯：10° 长线、5° 短线；随滚转转出（整条，飞机符号后画遮住中间）。"""
+    def _ladder(self, buf, w, h, cx, cy, hy, sq, cq, pitch):
+        """俯仰梯：10° 长线、5° 短线；随滚转转出（整条，飞机符号后画遮住中间）。
+        10° 长线两端标刻度数字（竖直不旋转，与真机一致），
+        并在飞机右侧显示当前俯仰值（0.1°）。"""
+        sc = TXT_SCALE
         for k in range(-4, 5):
             if k == 0:
                 continue
@@ -234,6 +287,17 @@ class ADI:
             x1 = cx + ((outer * cq + dy * sq) >> 8)
             y1 = hy + ((-outer * sq + dy * cq) >> 8)
             _line(buf, w, h, x0, y0, x1, y1, _WHITE, 2)
+            if (k & 1) == 0:
+                txt = str(abs(k * 5))
+                e = _enc(txt)
+                n = len(e)
+                tw = _tw(n)
+                _text(buf, w, h, x0 - 4 - tw, y0 - 6, e, n, _FONTB, sc, _WHITE)
+                _text(buf, w, h, x1 + 4, y1 - 6, e, n, _FONTB, sc, _WHITE)
+        # 当前俯仰值：贴在飞机符号右侧（固定屏幕位置，不随滚转旋转）
+        txt = "%+.1f" % pitch
+        e = _enc(txt)
+        _text(buf, w, h, cx + 70, cy - 6, e, len(e), _FONTB, sc, _WHITE)
 
     def _roll_scale(self, buf, w, h, cx, cy, sq, cq):
         """固定滚转刻度 + 随飞机偏转的黄色指针。"""
