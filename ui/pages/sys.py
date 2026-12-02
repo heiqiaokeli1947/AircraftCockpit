@@ -7,6 +7,7 @@ import lvgl as lv
 
 import config as C
 import ui.theme as T
+from drivers.ds3231 import days_in_month
 
 
 def _button(parent, x, y, w, h, text, cb):
@@ -30,7 +31,8 @@ class SysPage:
     L_ROWS = ("DISP", "TOUCH", "SOURCE", "ATT")
     R_ROWS = ("BNO", "FPS", "HEAP", "UPTIME")
 
-    def __init__(self, parent, on_source=None, on_calibrate=None):
+    def __init__(self, parent, environment, on_source=None, on_calibrate=None):
+        self.environment = environment
         self.on_source = on_source
         self.on_calibrate = on_calibrate
         self.root = lv.obj(parent)
@@ -60,18 +62,90 @@ class SysPage:
         sep = T.plain(self.root, C.DISP_W - 48, 1, bg=C.C_BORDER)
         sep.set_pos(24, 192)
 
-        _button(self.root, 24, 206, 128, 40, "SIM",
-                lambda: self._emit_source("SIM"))
-        _button(self.root, 168, 206, 128, 40, "BNO",
-                lambda: self._emit_source("BNO"))
-        _button(self.root, 312, 206, 144, 40, "ZERO ATT",
-                lambda: self._emit_cal())
+        buttons = (
+            ("SIM", lambda: self._emit_source("SIM")),
+            ("BNO", lambda: self._emit_source("BNO")),
+            ("ZERO ATT", self._emit_cal),
+            ("SET CLOCK", self._open_clock),
+        )
+        for i, (text, callback) in enumerate(buttons):
+            _button(self.root, 24 + 110 * i, 206, 102, 40, text, callback)
 
-        tip = T.label(self.root, "ZERO: or hold OK button 2s on any page",
-                      font=T.F_MONO_14, color=C.C_MUTE)
-        tip.set_pos(24, 256)
+        self.clock_status = T.label(self.root, "", font=T.F_MONO_14, color=C.C_DIM)
+        self.clock_status.set_pos(24, 258)
 
+        self.editor = T.panel(self.root, 444, 246, bg=C.C_BG)
+        self.editor.set_pos(18, 35)
+        title = T.label(self.editor, "SET LOCAL TIME", font=T.F_MONO_16, color=C.C_ACCENT)
+        title.set_pos(20, 14)
+        self.clock_fields = []
+        self._month_days = 0
+        ranges = (("YEAR", 2024, 2100), ("MONTH", 1, 13), ("DAY", 1, 32),
+                  ("HOUR", 0, 24), ("MIN", 0, 60))
+        for i, (caption, start, end) in enumerate(ranges):
+            x = 17 + i * 83
+            label = T.label(self.editor, caption, font=T.F_MONO_14, color=C.C_DIM)
+            label.set_pos(x + 5, 47)
+            wheel = lv.roller(self.editor)
+            wheel.set_style_text_font(T.F_MONO_24, lv.PART.MAIN)
+            wheel.set_style_text_font(T.F_MONO_24, lv.PART.SELECTED)
+            wheel.set_style_text_color(T.HEX(C.C_DIM), lv.PART.MAIN)
+            wheel.set_style_text_color(T.HEX(C.C_ACCENT), lv.PART.SELECTED)
+            wheel.set_style_bg_color(T.HEX(C.C_TAB_BG), lv.PART.MAIN)
+            wheel.set_style_bg_color(T.HEX(C.C_TAB_ACTIVE), lv.PART.SELECTED)
+            wheel.set_style_border_color(T.HEX(C.C_TAB_BORDER), lv.PART.MAIN)
+            wheel.set_style_radius(5, lv.PART.MAIN)
+            wheel.set_width(78)
+            wheel.set_pos(x, 69)
+            mode = lv.roller.MODE.NORMAL if i == 0 else lv.roller.MODE.INFINITE
+            self._wheel_options(wheel, start, end, mode)
+            if i < 2:
+                wheel.add_event_cb(self._calendar_changed, lv.EVENT.VALUE_CHANGED, None)
+            self.clock_fields.append(wheel)
+        _button(self.editor, 20, 205, 160, 36, "CANCEL", self._close_clock)
+        _button(self.editor, 263, 205, 160, 36, "SAVE", self._save_clock)
+        self._close_clock()
         self._last = {}
+        self._clock_notice = None
+
+    @staticmethod
+    def _wheel_options(wheel, start, end, mode):
+        wheel.set_options("\n".join("%02d" % n for n in range(start, end)), mode)
+        wheel.set_visible_row_count(3)
+
+    def _open_clock(self):
+        year, month, day, hour, minute = self.environment.local_time()[:5]
+        if not 2024 <= year <= 2099:
+            year, month, day, hour, minute = 2026, 1, 1, 0, 0
+        wheels = self.clock_fields
+        wheels[0].set_selected(year - 2024, False)
+        wheels[1].set_selected(month - 1, False)
+        self._set_day_range(day)
+        wheels[3].set_selected(hour, False)
+        wheels[4].set_selected(minute, False)
+        self.editor.remove_flag(lv.obj.FLAG.HIDDEN)
+
+    def _close_clock(self):
+        self.editor.add_flag(lv.obj.FLAG.HIDDEN)
+
+    def _calendar_changed(self, event):
+        self._set_day_range(self.clock_fields[2].get_selected() + 1)
+
+    def _set_day_range(self, day):
+        year, month, wheel, _, _ = self.clock_fields
+        limit = days_in_month(year.get_selected() + 2024, month.get_selected() + 1)
+        if limit != self._month_days:
+            self._month_days = limit
+            self._wheel_options(wheel, 1, limit + 1, lv.roller.MODE.INFINITE)
+        wheel.set_selected(min(day, limit) - 1, False)
+
+    def _save_clock(self):
+        self._calendar_changed(None)
+        year, month, day, hour, minute = (wheel.get_selected() for wheel in self.clock_fields)
+        fields = (year + 2024, month + 1, day + 1, hour, minute)
+        saved = self.environment.set_local(fields)
+        self._clock_notice = ("DS3231 SAVED" if saved else "ESP32 ONLY", self.environment.clock_status)
+        self._close_clock()
 
     def _emit_source(self, src):
         if self.on_source:
@@ -85,6 +159,7 @@ class SysPage:
         if vis:
             self.root.remove_flag(lv.obj.FLAG.HIDDEN)
         else:
+            self._close_clock()
             self.root.add_flag(lv.obj.FLAG.HIDDEN)
 
     def _set(self, key, text, color=C.C_INK):
@@ -96,6 +171,16 @@ class SysPage:
         lab.set_style_text_color(T.HEX(color), 0)
 
     def update(self, state, tp_available, src_status, bno_status, heap):
+        status = self.environment.clock_status
+        if self._clock_notice is not None:
+            notice, previous = self._clock_notice
+            if status == previous:
+                status = notice
+            else:
+                self._clock_notice = None
+        if self._last.get("clock") != status:
+            self._last["clock"] = status
+            self.clock_status.set_text(status)
         self._set("DISP", "OK", C.C_OK)
         self._set("TOUCH", "OK" if tp_available else "FAIL",
                   C.C_OK if tp_available else C.C_DANGER)

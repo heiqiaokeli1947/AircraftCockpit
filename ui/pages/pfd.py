@@ -1,15 +1,4 @@
-"""PFD 主飞行显示页：姿态球 + 空速带 + 高度带 + 航向带 + 读数。
-
-布局（480x320）：
-  状态栏 0..26
-  ADI 122..358 x 34..234（canvas，单对象整幅重绘，1 次 flush）
-  左右带各 104x200（x=6 / x=370）
-  读数框 76x34 贴带内侧；VS 小框在高度读数下方
-  航向带 122..358 x 240..270，中心读数框压在带上（G1000 lubber 框）
-  标签页 290..320
-
-性能：姿态每次 UI tick（默认 20Hz）整幅重绘；带按 TAPE_PERIOD_MS(5Hz) 节流。
-"""
+"""Primary flight display: attitude, airspeed, altitude and heading."""
 import time
 
 import lvgl as lv
@@ -20,27 +9,43 @@ from ui.widgets.adi import ADI
 from ui.widgets.tape import Tape
 
 
-def _box(parent, x, y, w, h, font, fg=C.C_INK, bg=0x05080C,
-         border=C.C_TAPE_BOX):
-    box = lv.obj(parent)
-    box.set_size(w, h)
+def _line(parent, x, y, w, h, color=C.C_ACCENT):
+    line = T.plain(parent, w, h, bg=color)
+    line.set_pos(x, y)
+
+
+def _caption(parent, x, y, text):
+    label = T.label(parent, text, font=T.F_MONO_14, color=C.C_ACCENT)
+    label.set_pos(x, y)
+
+
+def _readout(parent, x, y, w, h, font, *, unit=None):
+    box = T.plain(parent, w, h, bg=C.C_BG)
     box.set_pos(x, y)
-    box.set_style_radius(3, 0)
-    box.set_style_bg_color(T.HEX(bg), 0)
-    box.set_style_bg_opa(T.OPA_COVER, 0)
-    box.set_style_border_width(1, 0)
-    box.set_style_border_color(T.HEX(border), 0)
-    box.set_style_pad_all(0, 0)
-    box.remove_flag(lv.obj.FLAG.SCROLLABLE)
-    lab = T.label(box, "", font=font, color=fg)
-    lab.set_align(lv.ALIGN.CENTER)
-    return box, lab
+    label = T.label(box, "", font=font)
+    if unit is None:
+        for edge in (0, h - 1):
+            _line(box, 0, edge, 10, 1)
+            _line(box, w - 10, edge, 10, 1)
+        _line(box, 0, 0, 1, h)
+        _line(box, w - 1, 0, 1, h)
+        label.set_align(lv.ALIGN.CENTER)
+    else:
+        _line(box, 0, 0, 1, h)
+        for step in range(5):
+            _line(box, 1 + step, h // 2 - 5 + step, 1, 11 - 2 * step)
+        label.set_pos(9, 3)
+        _line(box, w - 31, 6, 1, h - 12)
+        caption = T.label(box, unit, font=T.F_MONO_14, color=C.C_ACCENT)
+        caption.set_pos(w - 27, 0)
+    return label
 
 
 class PfdPage:
     NAME = "PFD"
 
-    def __init__(self, parent, on_adi_frame=None):
+    def __init__(self, parent, environment, on_adi_frame=None):
+        self.environment = environment
         self.root = lv.obj(parent)
         self.root.set_size(C.DISP_W, C.DISP_H)
         self.root.set_pos(0, 0)
@@ -51,33 +56,49 @@ class PfdPage:
 
         self.adi = ADI(self.root, on_frame=on_adi_frame)
 
-        # 空速带（左）：0..200kt，高值在上
-        self.ias_tape = Tape(self.root, 6, 34, 104, 200, orient="vertical",
+        self.ias_tape = Tape(self.root, 9, 42, 103, 184, orient="vertical",
                              vmin=0, vmax=200, step=10, ppu=C.TAPE_PX_PER_KT,
-                             major_every=2, label_every=2)
-        # 高度带（右）：单位 100ft
-        self.alt_tape = Tape(self.root, C.DISP_W - 110, 34, 104, 200,
-                             orient="vertical", vmin=0, vmax=12000, step=200,
+                             major_every=2, label_every=1, show_center=False,
+                             center_label_gap=25)
+        self.alt_tape = Tape(self.root, 369, 42, 103, 184, orient="vertical",
+                             vmin=0, vmax=12000, step=200,
                              ppu=C.TAPE_PX_PER_100FT / 100.0,
-                             major_every=5, label_every=5,
-                             label_fn=lambda v: str(v // 100))
-        # 航向带（底部，环绕）；数字在上、刻度在下，中心读数框压在上面
-        self.hdg_tape = Tape(self.root, 122, 240, 236, 30, orient="horizontal",
+                             major_every=2, label_every=1, show_center=False,
+                             center_label_gap=25)
+        self.hdg_tape = Tape(self.root, 98, 242, 284, 29, orient="horizontal",
                              vmin=0, vmax=360, step=10, ppu=C.HDG_PX_PER_DEG,
-                             wrap=True, major_every=3, label_every=3,
-                             show_center=False,
+                             wrap=True, major_every=2, label_every=2,
+                             fmt="{:03d}", show_center=False, center_label_gap=47,
                              labels={0: "N", 90: "E", 180: "S", 270: "W"})
 
-        # 读数框：黑底白框等宽数字
-        self.ias_box, self.ias_lab = _box(self.root, 34, 117, 76, 34,
-                                          T.F_MONO_24)
-        self.alt_box, self.alt_lab = _box(self.root, C.DISP_W - 110, 117,
-                                          76, 34, T.F_MONO_24)
-        self.vs_box, self.vs_lab = _box(self.root, C.DISP_W - 110, 157,
-                                        76, 22, T.F_MONO_14)
-        # 航向读数（压在航向带正中）
-        self.hdg_box, self.hdg_lab = _box(self.root, 122 + 118 - 28, 244,
-                                          56, 22, T.F_MONO_16)
+        _caption(self.root, 48, 243, "HDG")
+        for x in (8, 368):
+            _line(self.root, x, 42, 1, 184)
+            _line(self.root, x, 42, 8, 1)
+            _line(self.root, x, 225, 8, 1)
+
+        self.ias_lab = _readout(self.root, 8, 117, 110, 34, T.F_MONO_24,
+                                unit="IAS\nKT")
+        self.alt_lab = _readout(self.root, 368, 117, 112, 34, T.F_MONO_24,
+                                unit="ALT\nFT")
+        self.vs_lab = _readout(self.root, 389, 240, 83, 24, T.F_MONO_14)
+        _line(self.root, 98, 242, 284, 1, C.C_TAPE_TICK)
+        self.hdg_lab = _readout(self.root, 207, 239, 66, 31, T.F_MONO_24)
+        for step in range(4):
+            _line(self.root, 235 + step, 234 + step, 10 - 2 * step, 1,
+                  C.C_AIRCRAFT)
+
+        _line(self.root, 8, 271, 464, 1, C.C_TAB_BORDER)
+        for x in (160, 320):
+            _line(self.root, x, 276, 1, 10, C.C_TAB_BORDER)
+        for x, title in ((29, "TIME"), (188, "TEMP"), (349, "RH")):
+            _caption(self.root, x, 273, title)
+        self.clock_lab = T.label(self.root, "--:--", font=T.F_MONO_14)
+        self.clock_lab.set_pos(79, 273)
+        self.temperature = T.label(self.root, "-- °C", font=T.F_MONO_14)
+        self.temperature.set_pos(243, 273)
+        self.humidity = T.label(self.root, "-- %", font=T.F_MONO_14)
+        self.humidity.set_pos(381, 273)
 
         self._last = {}
         self._tape_t = 0
@@ -102,6 +123,14 @@ class PfdPage:
         if time.ticks_diff(now, self._tape_t) < C.TAPE_PERIOD_MS:
             return
         self._tape_t = now
+        local = self.environment.local_time()
+        clock = "%02d:%02d" % (local[3], local[4]) if local[0] >= 2024 else "--:--"
+        if self._set("clock", clock):
+            self.clock_lab.set_text(clock)
+        sample = self.environment.sample
+        if self._set("environment", sample):
+            self.temperature.set_text("-- °C" if sample is None else "%.1f °C" % sample[0])
+            self.humidity.set_text("-- %" if sample is None else "%.0f %%" % sample[1])
         self.ias_tape.set_value(state.ias_kt)
         self.alt_tape.set_value(state.alt_ft)
         self.hdg_tape.set_value(state.hdg)
@@ -109,13 +138,13 @@ class PfdPage:
         ias = "%d" % int(state.ias_kt)
         if self._set("ias", ias):
             self.ias_lab.set_text(ias)
-        alt = "%05d" % int(state.alt_ft)
+        alt = "%d" % int(state.alt_ft)
         if self._set("alt", alt):
             self.alt_lab.set_text(alt)
         vs = int(state.vs_fpm)
         vstxt = "VS %s%d" % ("+" if vs >= 0 else "", vs)
         if self._set("vs", vstxt):
             self.vs_lab.set_text(vstxt)
-        hdgtxt = "%03d" % (int(state.hdg) % 360)
+        hdgtxt = "%03d°" % (int(state.hdg) % 360)
         if self._set("hdg", hdgtxt):
             self.hdg_lab.set_text(hdgtxt)

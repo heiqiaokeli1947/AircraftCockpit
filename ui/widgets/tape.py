@@ -15,7 +15,7 @@ class Tape:
                  major_every=2, label_every=2, fmt="{:.0f}", label_fn=None,
                  wrap=False, labels=None,
                  tick_color=None, label_color=None, bg=None,
-                 show_center=True):
+                 show_center=True, center_label_gap=0):
         self.orient = orient
         self.vmin = vmin
         self.vmax = vmax
@@ -35,8 +35,7 @@ class Tape:
         self.vp.set_style_radius(0, 0)
         self.vp.set_style_bg_color(T.HEX(self._bg), 0)
         self.vp.set_style_bg_opa(T.OPA_COVER, 0)
-        self.vp.set_style_border_width(1, 0)
-        self.vp.set_style_border_color(T.HEX(C.C_BORDER), 0)
+        self.vp.set_style_border_width(0, 0)
         self.vp.set_style_pad_all(0, 0)
         self.vp.remove_flag(lv.obj.FLAG.SCROLLABLE)
 
@@ -48,6 +47,11 @@ class Tape:
         self.content.set_style_pad_all(0, 0)
         self.content.remove_flag(lv.obj.FLAG.SCROLLABLE)
 
+        self._center_label_gap = center_label_gap
+        self._tick_labels = []
+        self._hidden_labels = set()
+        self._label_span = h if orient == "vertical" else w
+        self._label_margin = 9 if orient == "vertical" else 14
         self._build(w, h, step, major_every, label_every)
 
         if show_center:
@@ -60,7 +64,7 @@ class Tape:
 
     def _add_label(self, x, y, text):
         # 纯数字/英文刻度用 montserrat 等宽字体：比中文字体渲染快，读数不跳宽
-        lab = T.label(self.content, text, font=T.F_MONO_16, color=self._lc)
+        lab = T.label(self.content, text, font=T.F_MONO_14, color=self._lc)
         lab.set_pos(x, y)
         return lab
 
@@ -76,11 +80,12 @@ class Tape:
                 v = self.vmax - i * step
                 y = self._content_off + int(i * step * self.ppu)
                 major = (i % major_every == 0)
-                length = 30 if major else 16
-                self._add_tick(0, y, length, 2)
+                length = 16 if major else 9
+                self._add_tick(0, y, length, 1)
                 if i % label_every == 0:
                     txt = self.labels.get(v, self._label_fn(v))
-                    self._add_label(length + 4, y - 8, txt)
+                    label = self._add_label(length + 4, y - 8, txt)
+                    self._tick_labels.append((y, label))
             self._cx = 0
             self._cy = h // 2
         else:  # horizontal (wrap for heading)
@@ -98,10 +103,11 @@ class Tape:
                     x = base + int(i * step * self.ppu)
                     major = (i % major_every == 0)
                     length = 12 if major else 7
-                    self._add_tick(x, h - length, 2, length)
+                    self._add_tick(x, 0, 1, length)
                     if i % label_every == 0:
                         txt = self.labels.get(v, self._label_fn(v))
-                        self._add_label(x - (12 if len(txt) >= 3 else 6), 1, txt)
+                        label = self._add_label(x - (12 if len(txt) >= 3 else 6), 12, txt)
+                        self._tick_labels.append((x, label))
             self._cx = w // 2
             self._cy = 0
 
@@ -120,8 +126,30 @@ class Tape:
         if self.orient == "vertical":
             y = self._cy - self._content_off - int((self.vmax - v) * self.ppu)
             self.content.set_pos(0, y)
+            self._sync_labels(y)
         else:
             if self.wrap:
-                v = v % (self.vmax - self.vmin)
+                span = self.vmax - self.vmin
+                v = v % span
+                if v * self.ppu < self._cx:
+                    v += span
             x = int(self._cx - v * self.ppu - self._content_off)
             self.content.set_pos(x, 0)
+            self._sync_labels(x)
+
+    def _sync_labels(self, offset):
+        if not self._center_label_gap:
+            return
+        center = self._label_span // 2
+        lo, hi = self._label_margin, self._label_span - self._label_margin
+        hidden = set()
+        for i, (tick, _) in enumerate(self._tick_labels):
+            pos = tick + offset
+            if -self._label_margin <= pos <= self._label_span + self._label_margin and (
+                    pos < lo or pos > hi or abs(pos - center) < self._center_label_gap):
+                hidden.add(i)
+        for i in hidden - self._hidden_labels:
+            self._tick_labels[i][1].add_flag(lv.obj.FLAG.HIDDEN)
+        for i in self._hidden_labels - hidden:
+            self._tick_labels[i][1].remove_flag(lv.obj.FLAG.HIDDEN)
+        self._hidden_labels = hidden

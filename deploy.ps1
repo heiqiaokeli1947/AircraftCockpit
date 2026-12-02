@@ -30,10 +30,10 @@ $files = @(
     "boot.py", "config.py", "main.py", "_bno_check.py",
     "drivers/__init__.py", "drivers/st7796.py", "drivers/touch.py",
     "drivers/buttons.py", "drivers/backlight.py", "drivers/bno_rvc.py",
-    "drivers/bno_i2c.py",
+    "drivers/bno_i2c.py", "drivers/sensor_bus.py", "drivers/hdc1080.py", "drivers/ds3231.py",
     "sources/__init__.py", "sources/base.py", "sources/sim_source.py", "sources/bno_source.py",
     "sources/bno_i2c_source.py",
-    "core/__init__.py", "core/state.py", "core/filter.py", "core/app.py",
+    "core/__init__.py", "core/state.py", "core/filter.py", "core/app.py", "core/environment.py",
     "ui/__init__.py", "ui/theme.py",
     "ui/widgets/__init__.py", "ui/widgets/adi.py", "ui/widgets/tape.py", "ui/widgets/statusbar.py",
     "ui/pages/__init__.py", "ui/pages/pfd.py", "ui/pages/nd.py", "ui/pages/sys.py"

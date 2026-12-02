@@ -31,7 +31,7 @@ PIN_TP_SCL = 3
 TP_ADDR = 0x38
 I2C_FREQ = 400_000
 
-# BNO085（GY-BNO08x：I2C，独立总线，不与触摸共用）
+# 姿态与环境共用 I2C（独立于触摸）：BNO085 0x4B / HDC1080 0x40 / DS3231 0x68
 # 选脚依据：13/14 未被 LCD(9~18)、触摸(3/8)、按键(6/7/12)、USB(19/20)、
 # UART0(43/44)、Flash/PSRAM(26~37) 占用，也不是 strapping 脚。
 PIN_BNO_SDA = 13
@@ -56,8 +56,9 @@ BTN_LONG_PRESS_MS = 2000  # OK 长按 = 姿态零位校准
 UI_HZ = 20          # 姿态/数值刷新 20Hz
 UI_PERIOD_MS = 1000 // UI_HZ
 SLOW_HZ = 5         # 状态栏等低频刷新
-TAPE_PERIOD_MS = 200  # 带（tape）重绘节流：5Hz（带宽慢，无需 20Hz 重绘）
+TAPE_PERIOD_MS = 400  # 刻度带和数字 2.5Hz，给姿态画布留出渲染预算
 STATUS_PERIOD_MS = 500  # 状态栏 2Hz
+CLOCK_UTC_OFFSET_S = 8 * 3600  # RTC 保持 UTC，PFD 显示北京时间
 
 # ---------- 调试开关（性能排查用，稳定后可关）----------
 DEBUG_STATS = True   # 每 2s 串口打印 #STAT：循环率/flush 次数与耗时/字节/最大值
@@ -66,23 +67,26 @@ MANUAL_TASK = True      # 主循环内手动 lv.task_handler()，作为唯一渲
 START_PAGE = 0          # 启动页：0=PFD 1=ND 2=SYS（性能对比用）
 
 # ---------- 配色（深色 PFD 主题）----------
-C_BG = 0x000000
+C_BG = 0x080F1B
 C_INK = 0xFFFFFF
 C_DIM = 0xA8A8A8
 C_MUTE = 0x505050
 C_PANEL = 0x0A0A0A
 C_BORDER = 0x303030
 
-C_SKY = 0x2470B8          # 姿态球天空（平色航空蓝；渐变在软件渲染下逐像素插值极贵，弃用）
-C_GROUND = 0x8A5A2B       # 姿态球地面（平色棕）
+C_SKY = 0x2B4863          # 姿态球天空（平色航空蓝；渐变在软件渲染下逐像素插值极贵，弃用）
+C_GROUND = 0x69432F       # 姿态球地面（平色棕）
 C_HORIZON = 0xFFFFFF     # 地平线
-C_AIRCRAFT = 0xFFD400    # 固定飞机符号（黄）
+C_AIRCRAFT = 0xFFB640    # 固定飞机符号（黄）
 C_PITCH_TICK = 0xFFFFFF
 
-C_TAPE_BG = 0x000000
-C_TAPE_TICK = 0xFFFFFF
-C_TAPE_BOX = 0xFFFFFF    # 速度/高度读数框
-C_TAPE_BOX_TEXT = 0x000000
+C_TAPE_BG = C_BG
+C_TAPE_TICK = 0xA5B9CC
+C_ACCENT = 0x95E5F5
+C_TAB_BG = 0x101C2B
+C_TAB_BORDER = 0x425773
+C_TAB_ACTIVE = 0x27243D
+C_TAB_HIGHLIGHT = 0xC09CEA    # 速度/高度读数框
 
 C_OK = 0x00E000
 C_WARN = 0xFFB000

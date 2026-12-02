@@ -33,11 +33,15 @@ _SKY = _c565(C.C_SKY)
 _GND = _c565(C.C_GROUND)
 _WHITE = 0xFFFF
 _YEL = _c565(C.C_AIRCRAFT)
-_FRAME = _c565(C.C_BORDER)
+_FRAME = _c565(C.C_ACCENT)
+_BG = _c565(C.C_BG)
+_ARCH_CX = C.ADI_W // 2
+_ARCH_ROWS = bytes(2 + (x - _ARCH_CX) ** 2 * 42 // (_ARCH_CX ** 2)
+                   for x in range(C.ADI_W))
 PX = int(C.ADI_PX_PER_DEG)  # 像素/度，整数（viper 只吃整数）
 
 # 滚转刻度（相对窗口中心的极角，0=正上），预计算 sin/cos 与刻度长度
-_SCALE_R = 80
+_SCALE_R = 93
 _SCALE = []
 for _a in (-60, -45, -30, -20, -10, 10, 20, 30, 45, 60):
     _r = _a * 0.0174532925
@@ -111,7 +115,7 @@ def _fill_level(b, w: int, h: int, yl: int, sky: int, gnd: int, white: int):
 
 
 @micropython.viper
-def _fill_roll(b, w: int, h: int, cx: int, cy: int, hy: int, dxdy: int,
+def _fill_roll(b, w: int, h: int, cx: int, hy: int, dxdy: int,
                sky: int, gnd: int, white: int):
     """按行求地平线交点：xh(y) = cx + (y - hy) * dxdy（Q8）。
 
@@ -124,7 +128,7 @@ def _fill_roll(b, w: int, h: int, cx: int, cy: int, hy: int, dxdy: int,
     p = ptr16(b)
     base = (cx << 8) - hy * dxdy
     if dxdy > 0:
-        # 天空在右：左地面、右天空，白线在交界 x=n-1/n
+        # 天空在右：左地面、右天空
         for y in range(h):
             n = (base + y * dxdy) >> 8
             o = y * w
@@ -139,10 +143,8 @@ def _fill_roll(b, w: int, h: int, cx: int, cy: int, hy: int, dxdy: int,
                     p[o + i] = gnd
                 for i in range(n, w):
                     p[o + i] = sky
-                p[o + n - 1] = white
-                p[o + n] = white
     else:
-        # 天空在左：左天空、右地面，白线在交界 x=n/n+1
+        # 天空在左：左天空、右地面
         for y in range(h):
             n = (base + y * dxdy) >> 8
             o = y * w
@@ -157,9 +159,30 @@ def _fill_roll(b, w: int, h: int, cx: int, cy: int, hy: int, dxdy: int,
                     p[o + i] = sky
                 for i in range(n, w):
                     p[o + i] = gnd
-                p[o + n] = white
-                if n + 1 < w:
-                    p[o + n + 1] = white
+    # 浅滚转时相邻两行的交点可相隔多个像素。按斜率扩展每行的白线。
+    slope = dxdy if dxdy > 0 else -dxdy
+    half = 1 + (slope >> 9)
+    for y in range(h):
+        n = (base + y * dxdy) >> 8
+        lo = n - half
+        hi = n + half
+        if lo < 0:
+            lo = 0
+        if hi > w:
+            hi = w
+        for x in range(lo, hi):
+            p[y * w + x] = white
+
+
+@micropython.viper
+def _arch(b, w: int, rows, bg: int, edge: int):
+    p = ptr16(b)
+    profile = ptr8(rows)
+    for x in range(w):
+        y = profile[x]
+        for row in range(y):
+            p[row * w + x] = bg
+        p[y * w + x] = edge
 
 
 @micropython.viper
@@ -252,16 +275,12 @@ class ADI:
                 dxdy = 76800
             elif dxdy < -76800:
                 dxdy = -76800
-            _fill_roll(buf, w, h, cx, cy, hy, dxdy, _SKY, _GND, _WHITE)
+            _fill_roll(buf, w, h, cx, hy, dxdy, _SKY, _GND, _WHITE)
 
         self._ladder(buf, w, h, cx, cy, hy, sq, cq, pitch)
         self._roll_scale(buf, w, h, cx, cy, sq, cq)
         self._aircraft(buf, w, h, cx, cy)
-        # 1px 边框（canvas 自身无边框样式）
-        _rect(buf, w, h, 0, 0, w, 1, _FRAME)
-        _rect(buf, w, h, 0, h - 1, w, 1, _FRAME)
-        _rect(buf, w, h, 0, 0, 1, h, _FRAME)
-        _rect(buf, w, h, w - 1, 0, 1, h, _FRAME)
+        _arch(buf, w, _ARCH_ROWS, _BG, _FRAME)
         if self.on_frame is not None:
             self.on_frame(buf, w, h)
         else:
@@ -293,8 +312,11 @@ class ADI:
                 e = _enc(txt)
                 n = len(e)
                 tw = _tw(n)
-                _text(buf, w, h, x0 - 4 - tw, y0 - 6, e, n, _FONTB, sc, _WHITE)
-                _text(buf, w, h, x1 + 4, y1 - 6, e, n, _FONTB, sc, _WHITE)
+                for x, y in ((x0 - 4 - tw, y0 - 6), (x1 + 4, y1 - 6)):
+                    right = x + tw - 1
+                    if (0 <= x <= right < w and y + 5 * sc <= h and
+                            y > max(_ARCH_ROWS[x], _ARCH_ROWS[right])):
+                        _text(buf, w, h, x, y, e, n, _FONTB, sc, _WHITE)
         # 当前俯仰值：贴在飞机符号右侧（固定屏幕位置，不随滚转旋转）
         txt = "%+.1f" % pitch
         e = _enc(txt)
@@ -313,12 +335,12 @@ class ADI:
         iy = cy - ((cq * (r + 3)) >> 8)
         ox = cx + ((sq * (r + 17)) >> 8)
         oy = cy - ((cq * (r + 17)) >> 8)
-        _line(buf, w, h, ix, iy, ox, oy, _YEL, 5)
+        _line(buf, w, h, ix, iy, ox, oy, _YEL, 3)
 
     def _aircraft(self, buf, w, h, cx, cy):
         """固定黄色飞机符号：两翼 + 上翘翼尖 + 中心点。"""
-        _rect(buf, w, h, cx - 64, cy - 2, 48, 4, _YEL)
-        _rect(buf, w, h, cx + 16, cy - 2, 48, 4, _YEL)
-        _rect(buf, w, h, cx - 64, cy - 12, 4, 10, _YEL)
-        _rect(buf, w, h, cx + 60, cy - 12, 4, 10, _YEL)
-        _rect(buf, w, h, cx - 3, cy - 3, 6, 6, _YEL)
+        _rect(buf, w, h, cx - 45, cy - 2, 27, 3, _YEL)
+        _rect(buf, w, h, cx + 18, cy - 2, 27, 3, _YEL)
+        _line(buf, w, h, cx - 18, cy - 1, cx - 10, cy + 6, _YEL, 3)
+        _line(buf, w, h, cx + 10, cy + 6, cx + 18, cy - 1, _YEL, 3)
+        _rect(buf, w, h, cx - 1, cy - 9, 3, 10, _YEL)

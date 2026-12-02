@@ -24,12 +24,13 @@ TAB_Y = C.DISP_H - TAB_H
 
 
 class App:
-    def __init__(self, state, sim, bno, flt, btns):
+    def __init__(self, state, sim, bno, flt, btns, environment):
         self.state = state
         self.sim = sim
         self.bno = bno
         self.flt = flt
         self.btns = btns
+        self.environment = environment
         self.current = bno if C.SOURCE == "BNO" else sim
         self.state.source = self.current.name
 
@@ -159,9 +160,9 @@ class App:
         from ui.pages.nd import NdPage
         from ui.pages.sys import SysPage
         self.statusbar = StatusBar(self.screen)
-        pfd = PfdPage(self.screen, on_adi_frame=self._blit_adi)
+        pfd = PfdPage(self.screen, self.environment, on_adi_frame=self._blit_adi)
         nd = NdPage(self.screen)
-        sysp = SysPage(self.screen, on_source=self.switch_source,
+        sysp = SysPage(self.screen, self.environment, on_source=self.switch_source,
                        on_calibrate=self.calibrate)
         self.pages = [pfd, nd, sysp]
         self._build_tabs()
@@ -175,10 +176,10 @@ class App:
             btn.set_size(w - 2, TAB_H - 2)
             btn.set_pos(i * w + 1, TAB_Y + 1)
             btn.set_style_radius(4, 0)
-            btn.set_style_bg_color(self.HEX(0x14181F), 0)
+            btn.set_style_bg_color(self.HEX(C.C_TAB_BG), 0)
             btn.set_style_bg_opa(lv.OPA.COVER, 0)
             btn.set_style_border_width(1, 0)
-            btn.set_style_border_color(self.HEX(C.C_BORDER), 0)
+            btn.set_style_border_color(self.HEX(C.C_TAB_BORDER), 0)
             btn.add_event_cb(lambda e, idx=i: self.set_page(idx),
                              lv.EVENT.CLICKED, None)
             lab = lv.label(btn)
@@ -195,11 +196,11 @@ class App:
         # 标签高亮
         for i, btn in enumerate(self.tabs):
             if i == self.page_index:
-                btn.set_style_bg_color(self.HEX(0x24466B), 0)
-                btn.set_style_border_color(self.HEX(C.C_INFO), 0)
+                btn.set_style_bg_color(self.HEX(C.C_TAB_ACTIVE), 0)
+                btn.set_style_border_color(self.HEX(C.C_TAB_HIGHLIGHT), 0)
             else:
-                btn.set_style_bg_color(self.HEX(0x14181F), 0)
-                btn.set_style_border_color(self.HEX(C.C_BORDER), 0)
+                btn.set_style_bg_color(self.HEX(C.C_TAB_BG), 0)
+                btn.set_style_border_color(self.HEX(C.C_TAB_BORDER), 0)
         # 立即同步状态栏页名，避免切换后最多 STATUS_PERIOD_MS 仍显示旧页
         if self.statusbar is not None and self.touch is not None:
             self.statusbar.update(self.state, self.pages[self.page_index].NAME,
@@ -235,6 +236,7 @@ class App:
 
     # ---------------- 每帧更新 ----------------
     def update(self, now):
+        self.environment.poll(now)
         # 数据源 -> 滤波 -> state
         s = self.current.poll()
         self.flt.feed(s, self.state, now)
@@ -368,7 +370,9 @@ class App:
                 if self._st_prev:
                     self._st_per_us += time.ticks_diff(now, self._st_prev)
                 self._st_prev = now
-                next_ui = time.ticks_add(now, C.UI_PERIOD_MS)
+                next_ui = time.ticks_add(next_ui, C.UI_PERIOD_MS)
+                if time.ticks_diff(now, next_ui) >= C.UI_PERIOD_MS:
+                    next_ui = time.ticks_add(now, C.UI_PERIOD_MS)
                 t_u = time.ticks_us()
                 self.update(now)
                 self._st_upd_us += time.ticks_diff(time.ticks_us(), t_u)

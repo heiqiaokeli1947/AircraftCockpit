@@ -6,8 +6,10 @@
 import config as C  # noqa: F401  触发数据源默认配置
 from core.app import App
 from core.filter import AttitudeFilter
+from core.environment import Environment
 from core.state import FlightState
 from drivers.buttons import Buttons
+from drivers.sensor_bus import SensorBus
 from sources.bno_i2c_source import BnoI2cSource
 from sources.bno_source import BnoSource
 from sources.sim_source import SimSource
@@ -16,15 +18,17 @@ from sources.sim_source import SimSource
 def main():
     state = FlightState()
     sim = SimSource()
-    bno = BnoI2cSource() if C.BNO_IFACE == "I2C" else BnoSource()
-    # 冷启动数据源由 config.SOURCE 决定（BNO 初始化约 3s，期间屏未起，不影响使用）
+    bus = SensorBus()
+    environment = Environment(bus)
+    bno = BnoI2cSource(bus) if C.BNO_IFACE == "I2C" else BnoSource()
+    # 冷启动沿用 config.SOURCE，BNO 的初始化由主循环推进。
     if C.SOURCE == "BNO":
         bno.start()
     else:
         sim.start()
     flt = AttitudeFilter()
     btns = Buttons()
-    app = App(state, sim, bno, flt, btns)
+    app = App(state, sim, bno, flt, btns, environment)
     app.start()
     app.run()
 

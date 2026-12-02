@@ -17,11 +17,11 @@ class StatusBar:
         self.bar.set_size(C.DISP_W, self.H)
         self.bar.set_pos(0, 0)
         self.bar.set_style_radius(0, 0)
-        self.bar.set_style_bg_color(T.HEX(0x0D1117), 0)
+        self.bar.set_style_bg_color(T.HEX(C.C_BG), 0)
         self.bar.set_style_bg_opa(T.OPA_COVER, 0)
         self.bar.set_style_border_side(lv.BORDER_SIDE.BOTTOM, 0)
         self.bar.set_style_border_width(1, 0)
-        self.bar.set_style_border_color(T.HEX(C.C_BORDER), 0)
+        self.bar.set_style_border_color(T.HEX(C.C_TAB_BORDER), 0)
         self.bar.set_style_pad_all(0, 0)
         self.bar.remove_flag(lv.obj.FLAG.SCROLLABLE)
 
@@ -43,8 +43,8 @@ class StatusBar:
         self.l_st.set_pos(54, 6)
         self.l_att = T.label(self.bar, "ATT", font=T.F_MONO_16, color=C.C_DIM)
         self.l_att.set_pos(140, 4)
-        self.l_page = T.label(self.bar, "PFD", font=T.F_SONG_20, color=C.C_INK)
-        self.l_page.set_pos(C.DISP_W // 2 - 20, 2)
+        self.l_page = T.label(self.bar, "PFD", font=T.F_MONO_16, color=C.C_INK)
+        self.l_page.set_pos(C.DISP_W // 2 - 17, 4)
         self.l_tp = T.label(self.bar, "TP", font=T.F_MONO_16, color=C.C_DIM)
         self.l_tp.set_pos(C.DISP_W - 140, 4)
         self.l_fps = T.label(self.bar, "0fps", font=T.F_MONO_16, color=C.C_DIM)
@@ -66,17 +66,18 @@ class StatusBar:
 
     def update(self, state, page_name, tp_available, src_status):
         self._text("page", self.l_page, page_name)
-        self._text("src", self.l_src, state.source)
+        self._text("src", self.l_src, state.source,
+                   C.C_ACCENT if state.valid else C.C_INK)
         short = src_status.split("(")[0].strip()
         self._text("st", self.l_st, short,
-                   C.C_OK if state.valid else C.C_DANGER)
+                   C.C_ACCENT if state.valid else C.C_DANGER)
         bc = C.C_OK if state.valid else C.C_DANGER
         if self._last.get("bc") != bc:
             self._last["bc"] = bc
-            self.badge.set_style_bg_color(T.HEX(bc), 0)
+            self.badge.set_style_bg_color(T.HEX(C.C_TAB_BG if state.valid else bc), 0)
         self._text("att", self.l_att, "ATT OK" if state.valid else "ATT FAIL",
-                   C.C_OK if state.valid else C.C_DANGER)
+                   C.C_ACCENT if state.valid else C.C_DANGER)
         self._text("tp", self.l_tp, "TP OK" if tp_available else "TP FAIL",
-                   C.C_OK if tp_available else C.C_DANGER)
+                   C.C_ACCENT if tp_available else C.C_DANGER)
         self._text("fps", self.l_fps, "%dfps" % int(state.fps),
-                   C.C_OK if state.fps >= 15 else C.C_WARN)
+                   C.C_DIM if state.fps >= 15 else C.C_WARN)

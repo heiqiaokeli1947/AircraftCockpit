@@ -1,12 +1,10 @@
 """BNO085 I2C 数据源（GY-BNO08x，0x4B），接口与 bno_source.py 一致。
 
-硬件：SDA=GPIO13 / SCL=GPIO14 独立 I2C0（默认），不与触摸共用。
+硬件：GPIO13/14 与 HDC1080、DS3231 共用，不与触摸共用。
 协议细节见 drivers/bno_i2c.py 顶部说明（STOP 分隔读、通道 2/3、批量包）。
 """
 import math
 import time
-
-from machine import I2C, Pin, SoftI2C
 
 import config as C
 from drivers.bno_i2c import BnoI2c
@@ -23,8 +21,10 @@ RECOVER_MS = 3000
 class BnoI2cSource(AttitudeSource):
     name = "BNO"
 
-    def __init__(self):
-        self.i2c = None
+    def __init__(self, owner):
+        self.owner = owner
+        self.generation = 0
+        self._initializing = False
         self.dev = None
         self._latest = None
         self._last = 0
@@ -43,30 +43,16 @@ class BnoI2cSource(AttitudeSource):
         self.inv_yaw = False
 
     def start(self):
-        self.stop()                  # 释放可能已占用的 I2C(0)，否则重复初始化会 ValueError
-        self._retry_t = time.ticks_ms()
-        self._latest = None
-        try:
-            sda = Pin(C.PIN_BNO_SDA)
-            scl = Pin(C.PIN_BNO_SCL)
-            if C.BNO_SOFT_I2C:
-                self.i2c = SoftI2C(sda=sda, scl=scl, freq=C.BNO_I2C_FREQ)
-            else:
-                try:   # 限时，避免模块异常时阻塞整个 UI
-                    self.i2c = I2C(0, sda=sda, scl=scl,
-                                   freq=C.BNO_I2C_FREQ, timeout=20)
-                except (TypeError, ValueError):
-                    self.i2c = I2C(0, sda=sda, scl=scl,
-                                   freq=C.BNO_I2C_FREQ)
-            self.dev = BnoI2c(self.i2c, C.BNO_I2C_ADDR)
-            self._t0 = time.ticks_ms()
-            self.frames = 0
-            ok = self.dev.init()
-            if ok:
-                print("BNO-I2C: addr=%s init=True" % hex(C.BNO_I2C_ADDR))
-        except Exception as exc:
-            self.dev = None
-            print("BNO-I2C: start failed:", exc)
+        self.stop()
+        now = time.ticks_ms()
+        self._retry_t = now
+        self.generation = self.owner.generation
+        dev = BnoI2c(self.owner.bus, C.BNO_I2C_ADDR)
+        self._initializing = dev.begin_init(now)
+        if self._initializing:
+            self.dev = dev
+        else:
+            self.owner.recover()
 
     def _maybe_recover(self, now):
         """热插拔自愈：节流后重建总线与设备（重新软复位 + 使能报告）。"""
@@ -79,6 +65,20 @@ class BnoI2cSource(AttitudeSource):
 
     def poll(self):
         now = time.ticks_ms()
+        if self.generation != self.owner.generation:
+            self.start()
+        if self._initializing:
+            result = self.dev.advance_init(now)
+            if result is not None:
+                self._initializing = False
+                self._retry_t = self._t0 = now
+                self.frames = 0
+                if result:
+                    print("BNO-I2C: addr=%s init=True" % hex(C.BNO_I2C_ADDR))
+                else:
+                    self.dev = None
+                    self.owner.recover()
+            return None
         if self.dev is None or self.dev.dead:
             # 未连接 / 连续失败判死：周期性重连（模块插回后自动恢复）
             self._maybe_recover(now)
@@ -133,14 +133,12 @@ class BnoI2cSource(AttitudeSource):
 
     def stop(self):
         self.dev = None
-        if self.i2c is not None:
-            try:
-                self.i2c.deinit()
-            except Exception:
-                pass
-            self.i2c = None
+        self._latest = None
+        self._initializing = False
 
     def status(self):
+        if self._initializing:
+            return "I2C INIT"
         if self.dev is None:
             return "I2C FAIL"
         if self.dev.dead:

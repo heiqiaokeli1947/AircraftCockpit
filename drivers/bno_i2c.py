@@ -111,6 +111,39 @@ class BnoI2c:
         self._set_feature(feat, interval_us)
         return True
 
+    def begin_init(self, now):
+        if not self.present():
+            return False
+        self._phase = 0
+        self._deadline = time.ticks_add(now, 800)
+        return True
+
+    def advance_init(self, now):
+        """Return None while waiting, or the terminal success/failure result."""
+        due = time.ticks_diff(now, self._deadline) >= 0
+        if self._phase == 1:
+            if due:
+                self._phase = 2
+                self._deadline = time.ticks_add(now, 2500)
+            return None
+        if self._phase == 3:
+            return self._set_feature(0x05, 50000) if due else None
+        ch, body = self.read()
+        advertised = ch == 0 and len(body) > 100
+        if self._phase == 0 and (advertised or due):
+            if not self.write(1, b"\x01"):
+                return False
+            self._phase = 1
+            self._deadline = time.ticks_add(now, 300)
+        elif self._phase == 2 and advertised:
+            if not self.write(0, b"\xf9"):
+                return False
+            self._phase = 3
+            self._deadline = time.ticks_add(now, 50)
+        elif self._phase == 2 and due:
+            return False
+        return None
+
     def _set_feature(self, feat, interval_us):
         body = bytes((0xFD, feat, 0x00, 0x00,
                       interval_us & 0xFF, (interval_us >> 8) & 0xFF,
