@@ -13,7 +13,8 @@ class NmeaGps:
     def __init__(self):
         self.uart = None
         self.retry_at = time.ticks_ms()
-        self.line = bytearray()
+        self.line = bytearray(MAX_LINE)
+        self.line_len = 0
         self.active = False
         self.buffer = bytearray(192)
         self.speed = self.altitude = None
@@ -47,20 +48,21 @@ class NmeaGps:
 
     def _byte(self, byte, now):
         if byte == 36:  # $
-            del self.line[:]
+            self.line_len = 0
             self.active = True
         elif self.active:
             if byte == 10:  # LF
                 self.active = False
                 self._sentence(now)
             elif byte != 13:
-                if len(self.line) < MAX_LINE:
-                    self.line.append(byte)
+                if self.line_len < MAX_LINE:
+                    self.line[self.line_len] = byte
+                    self.line_len += 1
                 else:
                     self.active = False
 
     def _sentence(self, now):
-        body, sep, expected = bytes(self.line).partition(b"*")
+        body, sep, expected = bytes(memoryview(self.line)[:self.line_len]).partition(b"*")
         if not sep or len(expected) != 2:
             return
         checksum = 0
