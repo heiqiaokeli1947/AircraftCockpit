@@ -45,6 +45,12 @@ PIN_BNO_RX = 5   # BNO TX -> MCU RX
 PIN_BNO_TX = 4   # MCU TX -> BNO RX
 BNO_BAUD = 115200
 
+# GPS 3.3 V TTL NMEA 0183。只接收，GPIO2 可悬空。
+GPS_UART = 2
+GPS_BAUD = 9600
+PIN_GPS_RX = 1
+PIN_GPS_TX = 2
+
 # 按键（触摸冗余）
 PIN_BTN_PREV = 6
 PIN_BTN_NEXT = 7
@@ -108,8 +114,11 @@ ADI_PITCH_SIGN = -1       # -1：本模块抬头时 pitch 为负，取反后地�
 ADI_ROLL_SIGN = 1         # +1：右滚时地平线右端抬升、地面在右侧抬起
 
 # ---------- 带（tape）参数 ----------
-TAPE_PX_PER_KT = 1.6      # 空速带：1kt = 1.6px
-TAPE_PX_PER_100FT = 14.0  # 高度带：100ft = 14px
+PFD_SPEED_MAX_KMH = 240
+PFD_SPEED_PX_PER_KMH = 1.6
+PFD_ALT_MIN_M = -500
+PFD_ALT_MAX_M = 6500
+PFD_ALT_PX_PER_M = 0.14
 HDG_PX_PER_DEG = 2.4      # 航向带：1° = 2.4px
 
 # ---------- BNO085 RVC 标度（见设计 5.3）----------

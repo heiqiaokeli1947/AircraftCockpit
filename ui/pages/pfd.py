@@ -35,9 +35,9 @@ def _readout(parent, x, y, w, h, font, *, unit=None):
         for step in range(5):
             _line(box, 1 + step, h // 2 - 5 + step, 1, 11 - 2 * step)
         label.set_pos(9, 3)
-        _line(box, w - 31, 6, 1, h - 12)
+        _line(box, w - 40, 6, 1, h - 12)
         caption = T.label(box, unit, font=T.F_MONO_14, color=C.C_ACCENT)
-        caption.set_pos(w - 27, 0)
+        caption.set_pos(w - 37, 0)
     return label
 
 
@@ -57,13 +57,14 @@ class PfdPage:
         self.adi = ADI(self.root, on_frame=on_adi_frame)
 
         self.ias_tape = Tape(self.root, 9, 42, 103, 184, orient="vertical",
-                             vmin=0, vmax=200, step=10, ppu=C.TAPE_PX_PER_KT,
+                             vmin=0, vmax=C.PFD_SPEED_MAX_KMH, step=10,
+                             ppu=C.PFD_SPEED_PX_PER_KMH,
                              major_every=2, label_every=1, show_center=False,
                              center_label_gap=25)
         self.alt_tape = Tape(self.root, 369, 42, 103, 184, orient="vertical",
-                             vmin=0, vmax=12000, step=200,
-                             ppu=C.TAPE_PX_PER_100FT / 100.0,
-                             major_every=2, label_every=1, show_center=False,
+                             vmin=C.PFD_ALT_MIN_M, vmax=C.PFD_ALT_MAX_M, step=100,
+                             ppu=C.PFD_ALT_PX_PER_M,
+                             major_every=2, label_every=2, show_center=False,
                              center_label_gap=25)
         self.hdg_tape = Tape(self.root, 98, 242, 284, 29, orient="horizontal",
                              vmin=0, vmax=360, step=10, ppu=C.HDG_PX_PER_DEG,
@@ -78,10 +79,10 @@ class PfdPage:
             _line(self.root, x, 225, 8, 1)
 
         self.ias_lab = _readout(self.root, 8, 117, 110, 34, T.F_MONO_24,
-                                unit="IAS\nKT")
+                                unit="GS\nKM/H")
         self.alt_lab = _readout(self.root, 368, 117, 112, 34, T.F_MONO_24,
-                                unit="ALT\nFT")
-        self.vs_lab = _readout(self.root, 389, 240, 83, 24, T.F_MONO_14)
+                                unit="ALT\nM")
+        self.gps_lab = _readout(self.root, 389, 240, 83, 24, T.F_MONO_14)
         _line(self.root, 98, 242, 284, 1, C.C_TAPE_TICK)
         self.hdg_lab = _readout(self.root, 207, 239, 66, 31, T.F_MONO_24)
         for step in range(4):
@@ -131,20 +132,18 @@ class PfdPage:
         if self._set("environment", sample):
             self.temperature.set_text("-- °C" if sample is None else "%.1f °C" % sample[0])
             self.humidity.set_text("-- %" if sample is None else "%.0f %%" % sample[1])
-        self.ias_tape.set_value(state.ias_kt)
-        self.alt_tape.set_value(state.alt_ft)
+        self.ias_tape.set_value(state.ground_kmh)
+        self.alt_tape.set_value(state.elevation_m)
         self.hdg_tape.set_value(state.hdg)
 
-        ias = "%d" % int(state.ias_kt)
+        ias = "--" if state.ground_kmh is None else "%.0f" % state.ground_kmh
         if self._set("ias", ias):
             self.ias_lab.set_text(ias)
-        alt = "%d" % int(state.alt_ft)
+        alt = "--" if state.elevation_m is None else "%.0f" % state.elevation_m
         if self._set("alt", alt):
             self.alt_lab.set_text(alt)
-        vs = int(state.vs_fpm)
-        vstxt = "VS %s%d" % ("+" if vs >= 0 else "", vs)
-        if self._set("vs", vstxt):
-            self.vs_lab.set_text(vstxt)
+        if self._set("gps", state.gps_status):
+            self.gps_lab.set_text(state.gps_status)
         hdgtxt = "%03d°" % (int(state.hdg) % 360)
         if self._set("hdg", hdgtxt):
             self.hdg_lab.set_text(hdgtxt)

@@ -5,6 +5,7 @@ class FlightState:
     __slots__ = (
         "pitch", "roll", "yaw", "hdg",
         "alt_ft", "ias_kt", "vs_fpm",
+        "ground_kmh", "elevation_m", "gps_status",
         "ax", "ay", "az",
         "valid", "drop_cnt", "fps",
         "source", "uptime_s",
@@ -18,6 +19,8 @@ class FlightState:
         self.alt_ft = 0.0
         self.ias_kt = 0.0
         self.vs_fpm = 0.0
+        self.ground_kmh = self.elevation_m = None
+        self.gps_status = "GPS OFF"
         self.ax = 0.0
         self.ay = 0.0
         self.az = 1.0

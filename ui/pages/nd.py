@@ -72,7 +72,7 @@ class NdPage:
         self.trk_lab = T.label(self.root, "TRK ---", font=T.F_MONO_16,
                                color=C.C_INFO)
         self.trk_lab.set_pos(self.CX - 170, 38)
-        self.gs_lab = T.label(self.root, "GS ---kt", font=T.F_MONO_16,
+        self.gs_lab = T.label(self.root, "GS -- km/h", font=T.F_MONO_16,
                               color=C.C_INFO)
         self.gs_lab.set_pos(self.CX + 90, 38)
         self.wp_lab = T.label(self.root, "SIMULATION", font=T.F_MONO_14,
@@ -105,7 +105,7 @@ class NdPage:
         if self._last.get("trk") != trk:
             self._last["trk"] = trk
             self.trk_lab.set_text(trk)
-        gs = "GS %dkt" % int(state.ias_kt)
+        gs = "GS -- km/h" if state.ground_kmh is None else "GS %.0f km/h" % state.ground_kmh
         if self._last.get("gs") != gs:
             self._last["gs"] = gs
             self.gs_lab.set_text(gs)

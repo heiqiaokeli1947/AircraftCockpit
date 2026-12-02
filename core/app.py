@@ -13,6 +13,7 @@ from machine import I2C, Pin, Timer
 
 import config as C
 from drivers.backlight import Backlight
+from drivers.nmea_gps import NmeaGps
 from drivers.st7796 import ST7796
 from drivers.touch import Touch
 # 注意：ui.* 模块在 display 创建之后再导入（_build_ui 内），避免开机导入阶段的
@@ -31,6 +32,7 @@ class App:
         self.flt = flt
         self.btns = btns
         self.environment = environment
+        self.gps = NmeaGps()
         self.current = bno if C.SOURCE == "BNO" else sim
         self.state.source = self.current.name
 
@@ -240,6 +242,15 @@ class App:
         # 数据源 -> 滤波 -> state
         s = self.current.poll()
         self.flt.feed(s, self.state, now)
+        self.gps.poll(now)
+        if self.current is self.sim:
+            self.state.ground_kmh = self.state.ias_kt * 1.852
+            self.state.elevation_m = self.state.alt_ft * 0.3048
+            self.state.gps_status = "SIM"
+        else:
+            self.state.ground_kmh = self.gps.speed
+            self.state.elevation_m = self.gps.altitude
+            self.state.gps_status = self.gps.status(now)
 
         # 只刷新可见页（PAT-0018）。SYS 页签名与其它页不同，分支调用，
         # 否则 page.update(self.state) 单参调用 SysPage.update 会 TypeError。

@@ -50,6 +50,7 @@ class Tape:
         self._center_label_gap = center_label_gap
         self._tick_labels = []
         self._hidden_labels = set()
+        self._value_available = True
         self._label_span = h if orient == "vertical" else w
         self._label_margin = 9 if orient == "vertical" else 14
         self._build(w, h, step, major_every, label_every)
@@ -123,7 +124,17 @@ class Tape:
             m.set_pos(w // 2 - 1, 0)
 
     def set_value(self, v):
+        available = v is not None
+        if available != self._value_available:
+            self._value_available = available
+            if available:
+                self.content.remove_flag(lv.obj.FLAG.HIDDEN)
+            else:
+                self.content.add_flag(lv.obj.FLAG.HIDDEN)
+        if v is None:
+            return
         if self.orient == "vertical":
+            v = min(self.vmax, max(self.vmin, v))
             y = self._cy - self._content_off - int((self.vmax - v) * self.ppu)
             self.content.set_pos(0, y)
             self._sync_labels(y)
