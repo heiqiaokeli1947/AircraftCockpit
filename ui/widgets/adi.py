@@ -28,11 +28,9 @@ def _c565(c):
     return ((v >> 8) & 0xFF) | ((v & 0xFF) << 8)
 
 
-# 姿态球配色。按实机观感对调：当前面板/直推路径下"地平线以上"实际显示为
-# 地面色，因此 _SKY 取 C_GROUND、_GND 取 C_SKY，画面即为上蓝下棕。
-# 若以后换屏或改渲染路径导致反过来，只需把这两行的 C_* 换回去。
-_SKY = _c565(C.C_GROUND)
-_GND = _c565(C.C_SKY)
+# 使用配置中的天空和地面颜色，面板驱动负责显示反相设置。
+_SKY = _c565(C.C_SKY)
+_GND = _c565(C.C_GROUND)
 _WHITE = 0xFFFF
 _YEL = _c565(C.C_AIRCRAFT)
 _FRAME = _c565(C.C_BORDER)
