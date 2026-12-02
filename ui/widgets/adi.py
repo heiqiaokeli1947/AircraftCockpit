@@ -270,11 +270,11 @@ class ADI:
             self.cv.invalidate()
 
     def _ladder(self, buf, w, h, cx, cy, hy, sq, cq, pitch):
-        """俯仰梯：10° 长线、5° 短线；随滚转转出（整条，飞机符号后画遮住中间）。
-        10° 长线两端标刻度数字（竖直不旋转，与真机一致），
-        并在飞机右侧显示当前俯仰值（0.1°）。"""
+        """俯仰梯：±75°、每 5° 一条（10° 长线带刻度数字，5° 短线），线宽 1px。
+        随滚转转出；视口外的整条刻度直接跳过，避免 ±75° 时白画 20 多条。
+        飞机右侧显示当前俯仰值（0.1°）。"""
         sc = TXT_SCALE
-        for k in range(-4, 5):
+        for k in range(-15, 16):
             if k == 0:
                 continue
             dy = -(k * 5) * PX
@@ -286,7 +286,10 @@ class ADI:
             y0 = hy + ((outer * sq + dy * cq) >> 8)
             x1 = cx + ((outer * cq + dy * sq) >> 8)
             y1 = hy + ((-outer * sq + dy * cq) >> 8)
-            _line(buf, w, h, x0, y0, x1, y1, _WHITE, 2)
+            # 整条线段都在画布外就跳过（±75° 时大量刻度在视口外）
+            if (y0 < -8 and y1 < -8) or (y0 > h + 8 and y1 > h + 8):
+                continue
+            _line(buf, w, h, x0, y0, x1, y1, _WHITE, 1)
             if (k & 1) == 0:
                 txt = str(abs(k * 5))
                 e = _enc(txt)
