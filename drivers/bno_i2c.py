@@ -87,9 +87,20 @@ class BnoI2c:
             time.sleep_us(500)
         return None
 
+    def present(self):
+        """单次读包头探测设备是否在线。失败立即返回，不等待广告（热插拔用）。"""
+        try:
+            self._rd(4)
+            return True
+        except OSError:
+            return False
+
     def init(self, feat=0x05, interval_us=50000):
         """初始化顺序与实测可用的探针一致：广告 -> 软复位 -> 广告 -> 使能。
-        只开 0x05（20Hz）：批量包小、总线负载低，长时间运行更稳。"""
+        只开 0x05（20Hz）：批量包小、总线负载低，长时间运行更稳。
+        先做一次在线探测：模块没插时立即失败，避免每次重连卡 3 秒广告等待。"""
+        if not self.present():
+            return False
         self.wait_adv(800)
         self.write(1, b"\x01")          # SHTP 软复位，触发重新广告
         time.sleep_ms(300)

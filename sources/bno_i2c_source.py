@@ -14,6 +14,10 @@ from sources.base import AttitudeSource
 
 STALE_MS = 500
 DEG = 57.29578
+# 热插拔/断链自愈：无数据超过 STALE_RECOVER_MS 判定断链，每 RECOVER_MS 重连一次。
+# 重连前先做单次在线探测（驱动 present()），模块没插时立即返回，不会卡 UI。
+STALE_RECOVER_MS = 2500
+RECOVER_MS = 3000
 
 
 class BnoI2cSource(AttitudeSource):
@@ -26,6 +30,7 @@ class BnoI2cSource(AttitudeSource):
         self._last = 0
         self._t0 = 0
         self._retry_t = 0
+        self._print_t = 0
         self.frames = 0
         self.drop = 0
         # 零位校准偏移（SYS 页“姿态校准”写入）
@@ -39,6 +44,8 @@ class BnoI2cSource(AttitudeSource):
 
     def start(self):
         self.stop()                  # 释放可能已占用的 I2C(0)，否则重复初始化会 ValueError
+        self._retry_t = time.ticks_ms()
+        self._latest = None
         try:
             sda = Pin(C.PIN_BNO_SDA)
             scl = Pin(C.PIN_BNO_SCL)
@@ -55,19 +62,26 @@ class BnoI2cSource(AttitudeSource):
             self._t0 = time.ticks_ms()
             self.frames = 0
             ok = self.dev.init()
-            print("BNO-I2C: addr=%s init=%s" %
-                  (hex(C.BNO_I2C_ADDR), ok))
+            if ok:
+                print("BNO-I2C: addr=%s init=True" % hex(C.BNO_I2C_ADDR))
         except Exception as exc:
             self.dev = None
             print("BNO-I2C: start failed:", exc)
 
+    def _maybe_recover(self, now):
+        """热插拔自愈：节流后重建总线与设备（重新软复位 + 使能报告）。"""
+        if time.ticks_diff(now, self._retry_t) < RECOVER_MS:
+            return
+        if time.ticks_diff(now, self._print_t) >= 30000:
+            self._print_t = now
+            print("BNO-I2C: link lost, reconnecting...")
+        self.start()
+
     def poll(self):
         now = time.ticks_ms()
-        if self.dev is None:
-            # 失败自愈：每 5s 重试一次初始化（换线/上电后无需重新切页）
-            if time.ticks_diff(now, self._retry_t) > 5000:
-                self._retry_t = now
-                self.start()
+        if self.dev is None or self.dev.dead:
+            # 未连接 / 连续失败判死：周期性重连（模块插回后自动恢复）
+            self._maybe_recover(now)
             return None
         q = self.dev.poll()
         now = time.ticks_ms()
@@ -88,6 +102,12 @@ class BnoI2cSource(AttitudeSource):
             self.frames += 1
 
         if self._latest is None:
+            # 总线已通但一直没报告（模块内部异常）→ 同样周期性重建
+            self._maybe_recover(now)
+            return None
+        if time.ticks_diff(now, self._last) > STALE_RECOVER_MS:
+            # 设备还在线但长时间没报告（模块内部挂起 / 线接触不良瞬断）→ 也重连
+            self._maybe_recover(now)
             return None
         if time.ticks_diff(now, self._last) > STALE_MS:
             return None
@@ -124,7 +144,7 @@ class BnoI2cSource(AttitudeSource):
         if self.dev is None:
             return "I2C FAIL"
         if self.dev.dead:
-            return "I2C DEAD"
+            return "I2C LOST"
         if self._latest is None:
             return "NO DATA"
         age = time.ticks_diff(time.ticks_ms(), self._last)
