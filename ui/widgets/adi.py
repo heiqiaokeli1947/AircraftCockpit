@@ -28,8 +28,11 @@ def _c565(c):
     return ((v >> 8) & 0xFF) | ((v & 0xFF) << 8)
 
 
-_SKY = _c565(C.C_SKY)
-_GND = _c565(C.C_GROUND)
+# 姿态球配色。按实机观感对调：当前面板/直推路径下"地平线以上"实际显示为
+# 地面色，因此 _SKY 取 C_GROUND、_GND 取 C_SKY，画面即为上蓝下棕。
+# 若以后换屏或改渲染路径导致反过来，只需把这两行的 C_* 换回去。
+_SKY = _c565(C.C_GROUND)
+_GND = _c565(C.C_SKY)
 _WHITE = 0xFFFF
 _YEL = _c565(C.C_AIRCRAFT)
 _FRAME = _c565(C.C_BORDER)
@@ -63,27 +66,53 @@ def _fill_level(b, w: int, h: int, yl: int, sky: int, gnd: int, white: int):
 @micropython.viper
 def _fill_roll(b, w: int, h: int, cx: int, cy: int, hy: int, dxdy: int,
                sky: int, gnd: int, white: int):
-    """按行求地平线交点：xh(y) = cx + (y-hy)*dxdy（Q8）。
-    x < xh 为天空，x >= xh 为地面；交点画 2px 白线。"""
+    """按行求地平线交点：xh(y) = cx + (y - hy) * dxdy（Q8）。
+
+    关键：天空在哪一侧由 dxdy 的符号决定——
+      dxdy < 0（正滚转）→ 天空在左；
+      dxdy > 0（负滚转）→ 天空在右。
+    两个分支都必须实现；只写一侧会让天地随滚转方向互换（历史 bug：
+    俯仰变化时画面在"天/地"与"地/天"之间来回跳）。
+    """
     p = ptr16(b)
     base = (cx << 8) - hy * dxdy
-    for y in range(h):
-        n = (base + y * dxdy) >> 8
-        o = y * w
-        if n <= 0:
-            for i in range(w):
-                p[o + i] = gnd
-        elif n >= w:
-            for i in range(w):
-                p[o + i] = sky
-        else:
-            for i in range(n):
-                p[o + i] = sky
-            for i in range(n, w):
-                p[o + i] = gnd
-            p[o + n] = white
-            if n + 1 < w:
-                p[o + n + 1] = white
+    if dxdy > 0:
+        # 天空在右：左地面、右天空，白线在交界 x=n-1/n
+        for y in range(h):
+            n = (base + y * dxdy) >> 8
+            o = y * w
+            if n <= 0:
+                for i in range(w):
+                    p[o + i] = sky
+            elif n >= w:
+                for i in range(w):
+                    p[o + i] = gnd
+            else:
+                for i in range(n):
+                    p[o + i] = gnd
+                for i in range(n, w):
+                    p[o + i] = sky
+                p[o + n - 1] = white
+                p[o + n] = white
+    else:
+        # 天空在左：左天空、右地面，白线在交界 x=n/n+1
+        for y in range(h):
+            n = (base + y * dxdy) >> 8
+            o = y * w
+            if n <= 0:
+                for i in range(w):
+                    p[o + i] = gnd
+            elif n >= w:
+                for i in range(w):
+                    p[o + i] = sky
+            else:
+                for i in range(n):
+                    p[o + i] = sky
+                for i in range(n, w):
+                    p[o + i] = gnd
+                p[o + n] = white
+                if n + 1 < w:
+                    p[o + n + 1] = white
 
 
 @micropython.viper

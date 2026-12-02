@@ -30,8 +30,8 @@ class App:
         self.bno = bno
         self.flt = flt
         self.btns = btns
-        self.current = sim
-        self.state.source = sim.name
+        self.current = bno if C.SOURCE == "BNO" else sim
+        self.state.source = self.current.name
 
         self.panel = None
         self.touch = None

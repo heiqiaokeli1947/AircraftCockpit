@@ -8,6 +8,7 @@ from core.app import App
 from core.filter import AttitudeFilter
 from core.state import FlightState
 from drivers.buttons import Buttons
+from sources.bno_i2c_source import BnoI2cSource
 from sources.bno_source import BnoSource
 from sources.sim_source import SimSource
 
@@ -15,8 +16,12 @@ from sources.sim_source import SimSource
 def main():
     state = FlightState()
     sim = SimSource()
-    sim.start()
-    bno = BnoSource()          # 未连接时不启动，SYS 页可切换
+    bno = BnoI2cSource() if C.BNO_IFACE == "I2C" else BnoSource()
+    # 冷启动数据源由 config.SOURCE 决定（BNO 初始化约 3s，期间屏未起，不影响使用）
+    if C.SOURCE == "BNO":
+        bno.start()
+    else:
+        sim.start()
     flt = AttitudeFilter()
     btns = Buttons()
     app = App(state, sim, bno, flt, btns)

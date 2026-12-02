@@ -6,7 +6,8 @@ BNO085 暂未连接，默认 SOURCE = "SIM" 使用软件模拟飞行数据。
 """
 
 # ---------- 数据源：SIM / BNO ----------
-SOURCE = "SIM"            # SIM=模拟, BNO=BNO085 UART-RVC
+SOURCE = "BNO"            # SIM=模拟, BNO=BNO085（I2C + SoftI2C）
+BNO_IFACE = "I2C"         # I2C=GY-BNO08x(0x4B, GPIO13/14)；RVC=UART 备用
 SIMULATE_BNO = True       # BNO 硬件未连接时回退模拟
 
 # ---------- 显示 ----------
@@ -30,9 +31,18 @@ PIN_TP_SCL = 3
 TP_ADDR = 0x38
 I2C_FREQ = 400_000
 
-# BNO085（UART1，UART-RVC 115200 8N1）
+# BNO085（GY-BNO08x：I2C，独立总线，不与触摸共用）
+# 选脚依据：13/14 未被 LCD(9~18)、触摸(3/8)、按键(6/7/12)、USB(19/20)、
+# UART0(43/44)、Flash/PSRAM(26~37) 占用，也不是 strapping 脚。
+PIN_BNO_SDA = 13
+PIN_BNO_SCL = 14
+BNO_I2C_ADDR = 0x4B     # 本模块实测为 0x4B（SA0 高）；SA0 接地则为 0x4A
+BNO_I2C_FREQ = 100_000  # 先稳后快；硬件 I2C0 下可试 400k
+BNO_SOFT_I2C = True      # 必须软件 I2C：BNO085 时钟拉伸，硬件 I2C0 判 NACK    # False=硬件 I2C0（S3 任意引脚，支持时钟拉伸，不占 CPU）
+
+# RVC(UART) 备用：本模块未引出 TX，仅在更换模块时使用
 PIN_BNO_RX = 5   # BNO TX -> MCU RX
-PIN_BNO_TX = 4   # MCU TX -> BNO RX (RVC 下只发不收，留线)
+PIN_BNO_TX = 4   # MCU TX -> BNO RX
 BNO_BAUD = 115200
 
 # 按键（触摸冗余）
@@ -90,7 +100,7 @@ ADI_PX_PER_DEG = 4.0      # 俯仰 1° = 4px
 ADI_ROT_SCALE = 10        # LVGL transform_rotation 单位 = 0.1°（ND 页罗盘用）
 ADI_ROT_SIGN = -1         # ND 罗盘旋转方向（上板后视现象调）
 ADI_PTR_SIGN = 1          # 滚转指针：右滚(+roll) 时指针顺时针（上板后视现象调）
-ADI_PITCH_SIGN = 1        # +1：抬头时地平线下移（真实 PFD 行为）
+ADI_PITCH_SIGN = -1       # -1：本模块抬头时 pitch 为负，取反后地平线下移（画面天空增多）
 ADI_ROLL_SIGN = 1         # +1：右滚时地平线右端抬升、地面在右侧抬起
 
 # ---------- 带（tape）参数 ----------
