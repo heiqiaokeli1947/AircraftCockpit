@@ -15,6 +15,7 @@ DISP_W = 480
 DISP_H = 320
 SPI_HOST = 2
 SPI_BAUD = 60_000_000   # 目标 60MHz；花屏/偏色时回落 40MHz
+LCD_INVERT = True       # 3.5" 面板需开反相(0x21)；换回 4" 面板时改 False
 
 # LCD（SPI2）
 PIN_LCD_SCK = 18

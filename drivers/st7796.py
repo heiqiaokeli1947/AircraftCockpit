@@ -1,7 +1,7 @@
 """ST7796S 480x320 横屏 SPI 驱动（LVGL flush 回调）。
 
 面板初始化参数参考 SmartAquariumController，显示方向和反相设置以 Cockpit 实机为准：
-MADCTL=0x28（MV|BGR，横屏不镜像）、0x20（关闭显示反相）。
+MADCTL=0x28（MV|BGR，横屏不镜像）；反相由 C.LCD_INVERT 决定（3.5" 需 INVON）。
 像素格式 RGB565_SWAPPED 在 LVGL 侧设置，本驱动只负责按窗口推送字节。
 """
 import time
@@ -60,7 +60,8 @@ class ST7796:
         self._write(0xF0, b"\x69")
         self._write(0x3A, b"\x55")        # 扩展命令后再次确认 RGB565
         self._write(0x36, b"\x28")        # MV|BGR，480x320 横屏且不左右镜像
-        self._write(0x20)                 # 关闭反相，使面板颜色与 LVGL 一致
+        # 3.5" 与 4" 面板的默认反相位相反：由 C.LCD_INVERT 选择 INVON(0x21)/INVOFF(0x20)
+        self._write(0x21 if C.LCD_INVERT else 0x20)
         self._write(0x13)
         time.sleep_ms(10)
         self._write(0x29)
