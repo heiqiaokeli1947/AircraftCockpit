@@ -4,6 +4,7 @@
 避免重复创建 display 导致崩溃，见 PIT-0031）。
 """
 import config as C  # noqa: F401  触发数据源默认配置
+import machine
 from core.app import App
 from core.filter import AttitudeFilter
 from core.environment import Environment
@@ -16,6 +17,15 @@ from sources.sim_source import SimSource
 
 
 def main():
+    # CPU 主频拉到 240MHz（ESP32-S3 官方上限）：viper 填充与 SoftI2C 位翻转线性受益。
+    # 直推 SPI 走 APB 80MHz 分频，与主频无关，刷屏耗时不会变化。
+    f0 = machine.freq()
+    if f0 < 240_000_000:
+        try:
+            machine.freq(240_000_000)
+        except ValueError:
+            pass
+    print("CPU %dMHz -> %dMHz" % (f0 // 1000000, machine.freq() // 1000000))
     state = FlightState()
     sim = SimSource()
     bus = SensorBus()
