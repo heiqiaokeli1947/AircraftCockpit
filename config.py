@@ -37,7 +37,7 @@ I2C_FREQ = 400_000
 PIN_BNO_SDA = 13
 PIN_BNO_SCL = 14
 BNO_I2C_ADDR = 0x4B     # 本模块实测为 0x4B（SA0 高）；SA0 接地则为 0x4A
-BNO_I2C_FREQ = 100_000  # 先稳后快；硬件 I2C0 下可试 400k
+BNO_I2C_FREQ = 800_000   # 实测：SoftI2C 为 Python 忙等，实际速率由循环开销封顶（≤400k）
 BNO_SOFT_I2C = True      # 必须软件 I2C：BNO085 时钟拉伸，硬件 I2C0 判 NACK    # False=硬件 I2C0（S3 任意引脚，支持时钟拉伸，不占 CPU）
 
 # RVC(UART) 备用：本模块未引出 TX，仅在更换模块时使用
